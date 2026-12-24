@@ -190,3 +190,71 @@ loop i = 0..5:
 
 จำลองกับต้นไม้จริงด้วย Python ยืนยันว่า x ที่ให้ `fun7 == 2` มีเพียง **20 และ 22**
 **คำตอบ:** `22` (หรือ `20`)
+
+---
+
+## ภาคผนวก: บันทึกการรัน GDB จริง
+
+รันด้วย `gdb ./bomb` (ต้องอยู่ในโฟลเดอร์ที่มีไฟล์ `bomb`) และใช้ไฟล์ `psol.txt` เป็นอินพุต
+
+**1. ตั้ง breakpoint กันระเบิด และ disassemble**
+```
+(gdb) break explode_bomb
+Breakpoint 1 at 0x40143a
+(gdb) break phase_1
+Breakpoint 2 at 0x400ee0
+(gdb) disassemble phase_1
+   0x0000000000400ee0 <+0>:   sub    $0x8,%rsp
+   0x0000000000400ee4 <+4>:   mov    $0x402400,%esi
+   0x0000000000400ee9 <+9>:   call   0x401338 <strings_not_equal>
+   0x0000000000400eee <+14>:  test   %eax,%eax
+   0x0000000000400ef0 <+16>:  je     0x400ef7 <phase_1+23>
+   0x0000000000400ef2 <+18>:  call   0x40143a <explode_bomb>
+   0x0000000000400ef7 <+23>:  add    $0x8,%rsp
+   0x0000000000400efb <+27>:  ret
+```
+**วิเคราะห์:** `%esi` (อาร์กิวเมนต์ที่ 2) ถูกตั้งเป็น 0x402400 ก่อนเรียก `strings_not_equal` ถ้าผลไม่เป็น 0 จะกระโดดไปเรียก `explode_bomb`
+
+**2. หยุดที่ phase_1 แล้วดูอินพุตกับสตริงเป้าหมาย**
+```
+(gdb) run psol.txt
+Breakpoint 2, 0x0000000000400ee0 in phase_1 ()
+(gdb) x/s $rdi
+0x603780 <input_strings>:  "Border relations with Canada have never been better."
+(gdb) x/s 0x402400
+0x402400:  "Border relations with Canada have never been better."
+(gdb) info registers rdi rsi
+rdi            0x603780            6305664
+rsi            0x603780            6305664
+```
+**วิเคราะห์:** `%rdi` ชี้ไปที่อินพุตของเรา (`input_strings`) สตริงทั้งสองเหมือนกัน จึงผ่านด่านนี้ (ตรงนี้ `rsi` ยังเป็นค่าเดิม เพราะเรายังไม่ได้รันคำสั่ง `mov $0x402400,%esi`)
+
+**3. หยุดที่ phase_5 ดูอินพุต**
+```
+(gdb) x/s $rdi
+0x6038c0 <input_strings+320>:  "ionefg"
+```
+อินพุตของ phase 5 ถูกเก็บที่ offset +320 = 5 บรรทัด × 64 ไบต์ จึงเป็นบรรทัดที่ 5
+
+**4. ทดสอบว่า breakpoint กันระเบิดได้จริง (ป้อนคำตอบผิด)**
+```
+(gdb) run bad.txt          # bad.txt มีข้อความ "wrong answer"
+Breakpoint 1, 0x000000000040143a in explode_bomb ()
+(gdb) bt
+#0  0x000000000040143a in explode_bomb ()
+#1  0x0000000000400ef7 in phase_1 ()
+#2  0x0000000000400e3f in main () at bomb.c:74
+```
+**วิเคราะห์:** โปรแกรมหยุดก่อนระเบิด `bt` บอกว่าถูกเรียกจาก `phase_1` ที่ `main` บรรทัด 74 ของ `bomb.c`
+
+**5. ผลทดสอบสุดท้าย (โปรแกรมผ่านครบเมื่อรันในจอ GDB)**
+```
+Phase 1 defused. How about the next one?
+That's number 2.  Keep going!
+Halfway there!
+So you got that one.  Try this one.
+Good work!  On to the next...
+Curses, you've found the secret phase!
+Wow! You've defused the secret stage!
+Congratulations! You've defused the bomb!
+```
